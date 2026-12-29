@@ -1,26 +1,28 @@
-# Terraform directories and files
-**/.terraform/*
-**/terraform-provider*/*
-*.tfstate
-*.tfstate.*
-*.terraform*
-crash.log
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
 
-# Files that may contain secrets
+# Triage runs and customer data: never commit
+out/
+runs/
+bundles/
+*supportbundle*.zip
+
+# Local configuration that may contain secrets
+.env
+*.env
 terraform.tfvars
-*kube_config.yaml*
-*kube_config.yml*
-*kubeconfig.yaml*
-*kubeconfig.yml*
-*-ssh_private_key.pem*
-*-ssh_public_key.pem*
+*kubeconfig*.y*ml
+*kube_config*.y*ml
 
-# Ignore generated OS images to avoid committing large build artifacts
-**/*.iso
-**/*.vhd
-**/*.qcow2.bz2
-**/*.tar.gz
-
-# Temporary files
-**/*.swp
 .DS_Store
+**/*.swp
+
+# Evaluation cases (customer data)
+cases/
+
+# Customer case text
+case*.txt
