@@ -91,7 +91,7 @@ triage --backend gemini-cli --bundle ~/Downloads/supportbundle_xxx.zip --case ca
 ```
 
 ### D. Triage with a Sanitized Bundle (Customer Data Protection)
-When analyzing customer bundles with Gemini CLI, sanitize the bundle first with `harvester-bundle-sanitizer`:
+When analyzing customer bundles with Gemini CLI, sanitize the bundle first with [harvester-bundle-sanitizer](https://github.com/glovecchi0/harvester-bundle-sanitizer):
 
 ```bash
 # 1. Sanitize the bundle (creates an anonymized bundle directory and mapping.tsv)

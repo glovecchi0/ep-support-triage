@@ -83,5 +83,5 @@ Whenever an external query is made (`search_docs` or `search_upstream_issues`):
 
 1. **Blocked Tokens Check:** The query is compared against customer identifiers discovered during bundle indexing (node names, customer VM names, tenant namespaces). If any customer token appears in the query, the tool **refuses the call locally** without making an HTTP request.
 2. **IP Address Protection:** Queries containing IPv4 addresses (`\b\d{1,3}(\.\d{1,3}){3}\b`) are immediately rejected.
-3. **Mapping Sanitization (`--mapping`):** If a `mapping.tsv` file produced by `harvester-bundle-sanitizer` is provided, all customer hostnames, emails, and custom tokens are added to the blocked token list.
+3. **Mapping Sanitization (`--mapping`):** If a `mapping.tsv` file produced by [harvester-bundle-sanitizer](https://github.com/glovecchi0/harvester-bundle-sanitizer) is provided, all customer hostnames, emails, and custom tokens are added to the blocked token list.
 4. **Kill Switch:** External searches can be completely disabled by setting `TRIAGE_UPSTREAM_SEARCH=0`.

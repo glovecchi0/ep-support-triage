@@ -120,7 +120,7 @@ triage --backend gemini-cli --bundle ~/Downloads/supportbundle_xxx.zip --case ca
 later updates). Its first line becomes the report title.
 
 **Customer Data Sanitization:** When using `--backend gemini-cli` with real customer data,
-sanitize the bundle first using `harvester-bundle-sanitizer`
+sanitize the bundle first using [harvester-bundle-sanitizer](https://github.com/glovecchi0/harvester-bundle-sanitizer)
 (e.g. `harvester-bundle-sanitizer --bundle bundle.zip --out sanitized/`).
 Passing `--mapping sanitized/mapping.tsv` adds all discovered customer identifiers
 (domains, hosts, emails, IPs) to a local blocklist, preventing any accidental leaks
@@ -195,11 +195,11 @@ log excerpts: bundle content is untrusted text by nature.
 
 - With the local LLM the bundle is analysed as is, inside the lab.
 - With `--backend gemini-cli` the prompt (facts, error samples, tool results)
-  goes to Google. For customer bundles run `harvester-bundle-sanitizer` first
+  goes to Google. For customer bundles run [harvester-bundle-sanitizer](https://github.com/glovecchi0/harvester-bundle-sanitizer) first
   and give the sanitized folder to `--bundle`.
 - The only external call is the GitHub issue search: queries containing node
   names, tenant namespaces, VM names or IPs are refused. Pass `--mapping
-  mapping.tsv` from harvester-bundle-sanitizer to block every customer value it discovered
+  mapping.tsv` from [harvester-bundle-sanitizer](https://github.com/glovecchi0/harvester-bundle-sanitizer) to block every customer value it discovered
   (domains, hosts, emails, ...). Disable external search with `TRIAGE_UPSTREAM_SEARCH=0`.
 
 ## Roadmap
@@ -212,7 +212,7 @@ log excerpts: bundle content is untrusted text by nature.
 - [x] Gemini CLI backend (`gemini login`)
 - [x] Local correlations (upgrade phases, drain blockers, VM restarts and volumes) and report consistency checks
 - [ ] Tune prompts and token usage on 3-5 real cases (evaluation cases in the gitignored `cases/` folder)
-- [ ] Optional anonymisation step with `harvester-bundle-sanitizer` before sending prompts to Gemini
+- [ ] Optional anonymisation step with [harvester-bundle-sanitizer](https://github.com/glovecchi0/harvester-bundle-sanitizer) before sending prompts to Gemini
 
 **Phase 2: lab cluster (next step)**
 
