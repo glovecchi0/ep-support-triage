@@ -108,12 +108,23 @@ triage --bundle ~/Downloads/supportbundle_xxx.zip --case case.txt --dry-run
 # Full triage with local Gemini CLI:
 triage --backend gemini-cli --bundle ~/Downloads/supportbundle_xxx.zip --case case.txt
 
+# Full triage with a sanitized bundle (customer privacy):
+triage --backend gemini-cli --bundle ~/Downloads/sanitized_bundle/ \
+  --case case.txt --mapping ~/Downloads/sanitized_bundle/mapping.tsv
+
 # Full triage specifying a custom playbooks directory:
 triage --backend gemini-cli --bundle ~/Downloads/supportbundle_xxx.zip --case case.txt --skills-dir /path/to/my-skills
 ```
 
 `case.txt` is free text: paste what the customer wrote (subject, description,
 later updates). Its first line becomes the report title.
+
+**Customer Data Sanitization:** When using `--backend gemini-cli` with real customer data,
+sanitize the bundle first using `harvester-bundle-sanitizer`
+(e.g. `harvester-bundle-sanitizer --bundle bundle.zip --out sanitized/`).
+Passing `--mapping sanitized/mapping.tsv` adds all discovered customer identifiers
+(domains, hosts, emails, IPs) to a local blocklist, preventing any accidental leaks
+during external documentation or upstream issue searches.
 
 Gemini CLI runs headless in an empty temporary folder, in read-only `plan` mode;
 tools go through a JSON text protocol (`gemini_cli.py`). Optional:

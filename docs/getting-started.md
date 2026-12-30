@@ -90,7 +90,20 @@ If you have custom troubleshooting playbooks:
 triage --backend gemini-cli --bundle ~/Downloads/supportbundle_xxx.zip --case case.txt --skills-dir /path/to/skills
 ```
 
-### D. Full Triage with Lab Endpoint (vLLM / LiteLLM / OpenAI)
+### D. Triage with a Sanitized Bundle (Customer Data Protection)
+When analyzing customer bundles with Gemini CLI, sanitize the bundle first with `harvester-bundle-sanitizer`:
+
+```bash
+# 1. Sanitize the bundle (creates an anonymized bundle directory and mapping.tsv)
+harvester-bundle-sanitizer --bundle ~/Downloads/supportbundle_xxx.zip --out ~/Downloads/sanitized/
+
+# 2. Run triage with the sanitized bundle and pass mapping.tsv to block customer tokens
+triage --backend gemini-cli --bundle ~/Downloads/sanitized/ --case case.txt \
+  --mapping ~/Downloads/sanitized/mapping.tsv
+```
+*Passing `--mapping mapping.tsv` registers all original customer domains, hostnames, IPs, and emails into a local blocker, preventing any accidental leaks during external searches.*
+
+### E. Full Triage with Lab Endpoint (vLLM / LiteLLM / OpenAI)
 Export your endpoint settings (or copy `.env.example` to `.env`):
 
 ```bash
