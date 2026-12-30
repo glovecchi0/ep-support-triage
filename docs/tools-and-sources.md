@@ -106,17 +106,14 @@ The agent can **only** make two external outbound API calls during triage:
 
 No other network requests are ever made by the agent.
 
-### 3. How `mapping.tsv` acts as a local firewall
-The `mapping.tsv` file produced by [harvester-bundle-sanitizer](https://github.com/glovecchi0/harvester-bundle-sanitizer) contains the secret lookup table:
-```text
-original_customer_value <TAB> anonymized_replacement
-```
+### 3. How in-flight anonymization and blocked tokens protect external searches
+With native in-flight anonymization, the agent automatically discovers customer identifiers (node names, tenant namespaces, VM names, and IP addresses) directly from the bundle and case text:
 
-- **`mapping.tsv` is NEVER sent online.** It stays exclusively on your local disk.
-- At startup, Python reads `mapping.tsv` and loads all original customer values into a memory blocklist (`blocked_tokens`), alongside all node names, tenant namespaces, and VM names auto-discovered in the bundle.
+- **Local Discovery:** All discovered customer tokens are loaded into a memory blocklist (`blocked_tokens`).
+- **Optional Mapping:** If a custom `mapping.tsv` is provided via `--mapping`, its values are merged into the blocklist.
 - **Before any outbound query is sent** to GitHub or Algolia, Python inspects the search text locally:
   - If the query contains an **IPv4 address**, it is **immediately blocked locally**.
-  - If the query contains any **original customer token** (hostnames, domains, emails, company names), it is **immediately blocked locally**.
+  - If the query contains any **customer token** (hostnames, node names, tenant names, domains), it is **immediately blocked locally**.
   - No HTTP request is dispatched; the tool returns a local refusal message to the LLM telling it to rephrase using generic technical terms.
   - Only clean, generic technical queries (e.g. `instance-manager exit status 2` or `volume replica rebuild failed`) are allowed out.
 

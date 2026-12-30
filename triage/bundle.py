@@ -173,7 +173,7 @@ def open_bundle(src: Path, workdir: Path) -> Bundle:
 
 
 def mapping_tokens(path: Path) -> set[str]:
-    """Customer values from a harvester-bundle-sanitizer mapping.tsv (original<TAB>replacement...)."""
+    """Customer values from an optional mapping.tsv (original<TAB>replacement...)."""
     out = set()
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
@@ -188,8 +188,7 @@ def sensitive_tokens(b: Bundle, mapping: Path | None = None) -> set[str]:
     """Names that identify the customer: node names, tenant namespaces, VM names.
 
     Used to keep customer identifiers out of queries sent to external services.
-    With a harvester-bundle-sanitizer mapping.tsv the much richer discovery of
-    that tool (domains, hosts, IPs, emails, images, ...) is added on top.
+    With an optional mapping.tsv, additional custom identifiers are added on top.
     """
     toks = set(b.nodes)
     if mapping and mapping.exists():

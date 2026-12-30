@@ -23,6 +23,7 @@ customer automatically.
 **New here?** Follow [docs/getting-started.md](docs/getting-started.md) for a full walkthrough.  
 **Deep Dives:**
 - [docs/architecture.md](docs/architecture.md): Hybrid local + LLM architecture, pipeline stages, and design decisions.
+- [docs/anonymization.md](docs/anonymization.md): Native in-flight anonymization, transparent tool proxy, and dual reports.
 - [docs/log-analysis.md](docs/log-analysis.md): Error signature engine, year inference, and deterministic node health.
 - [docs/tools-and-sources.md](docs/tools-and-sources.md): Available tools, Algolia documentation search, and privacy safeguards.
 - [docs/testing.md](docs/testing.md): Automated offline test suite and synthetic bundle mocks.
@@ -105,40 +106,38 @@ triage --bundle ~/Downloads/supportbundle_xxx.zip --ingest-only
 # See exactly what the model would receive, and its size, without calling it:
 triage --bundle ~/Downloads/supportbundle_xxx.zip --case case.txt --dry-run
 
-# Full triage with local Gemini CLI:
+# Full triage with local Gemini CLI (in-flight anonymization is enabled by default):
 triage --backend gemini-cli --bundle ~/Downloads/supportbundle_xxx.zip --case case.txt
-
-# Full triage with a sanitized bundle (customer privacy):
-triage --backend gemini-cli --bundle ~/Downloads/sanitized_bundle/ \
-  --case case.txt --mapping ~/Downloads/sanitized_bundle/mapping.tsv
 
 # Full triage specifying a custom playbooks directory:
 triage --backend gemini-cli --bundle ~/Downloads/supportbundle_xxx.zip --case case.txt --skills-dir /path/to/my-skills
+
+# Run without anonymization (e.g. inside an air-gapped lab):
+triage --bundle ~/Downloads/supportbundle_xxx.zip --case case.txt --no-anonymize
 ```
 
 `case.txt` is free text: paste what the customer wrote (subject, description,
 later updates). Its first line becomes the report title.
 
-**Customer Data Sanitization:** When using `--backend gemini-cli` with real customer data,
-sanitize the bundle first using [harvester-bundle-sanitizer](https://github.com/glovecchi0/harvester-bundle-sanitizer)
-(e.g. `harvester-bundle-sanitizer --bundle bundle.zip --out sanitized/`).
-Passing `--mapping sanitized/mapping.tsv` adds all discovered customer identifiers
-(domains, hosts, emails, IPs) to a local blocklist, preventing any accidental leaks
-during external documentation or upstream issue searches.
+**Native In-Flight Anonymization:** Customer identifiers (node names, VMs, VMIs,
+tenant namespaces, user pods, IP addresses, and corporate domains) are replaced with generic
+placeholders in RAM before sending prompts to external LLMs. A transparent tool proxy
+translates tool arguments and results, and the structured response is reverse-mapped to produce
+both an audit report (`report_anonymized.md`) and the restored customer report (`report.md`).
+See [docs/anonymization.md](docs/anonymization.md) for details.
 
 Gemini CLI runs headless in an empty temporary folder, in read-only `plan` mode;
 tools go through a JSON text protocol (`gemini_cli.py`). Optional:
 `TRIAGE_GEMINI_MODEL`, and `GOOGLE_CLOUD_PROJECT` if your account requires it.
 Set `TRIAGE_GEMINI_MODEL` to a fixed model: in auto mode Gemini CLI may add a
 router model and its own overhead to every call (`trace.jsonl` shows tokens per model).
-Prompts leave the machine: with customer bundles, sanitise them first (see Privacy).
+Prompts leave the machine: with customer bundles, in-flight anonymization protects customer identities automatically.
 
 Next step, against the lab endpoint (`TRIAGE_BACKEND=openai`, see `.env.example`):
 
 ```bash
 set -a; source .env; set +a
-.venv/bin/triage --bundle ~/Downloads/supportbundle_xxx.zip \
-  --case case.txt --language English
+triage --bundle ~/Downloads/supportbundle_xxx.zip --case case.txt --language English
 ```
 
 Output goes to `runs/<bundle>-<timestamp>/` (git-ignored: it contains customer data).
@@ -153,11 +152,11 @@ Output goes to `runs/<bundle>-<timestamp>/` (git-ignored: it contains customer d
 | `--skills-dir PATH` / `--skills PATH` | Directory with custom `SKILL.md` playbooks (default `TRIAGE_SKILLS_DIR` or `../harvester-support`) |
 | `--harvester-src PATH` | Path to local Harvester git clone (default `TRIAGE_HARVESTER_SRC` or `../harvester`) |
 | `--backend {gemini-cli,openai}` | LLM backend (default `TRIAGE_BACKEND` or `gemini-cli`) |
+| `--no-anonymize` | Disable in-flight anonymization of customer identifiers |
 | `--language LANG` | Language of the customer email draft (default `English`) |
 | `--out PATH` | Custom output directory (default `runs/<bundle>-<timestamp>`) |
 | `--dry-run` | Build the analysis prompt (`prompt.md`) and estimate token size without calling LLM |
 | `--ingest-only` | Extract facts, timeline, and error signatures locally without calling LLM |
-| `--mapping PATH` | Sanitizer `mapping.tsv`: its customer values are blocked from external queries |
 
 ### Knowledge sources (optional)
 
@@ -193,17 +192,10 @@ log excerpts: bundle content is untrusted text by nature.
 
 ## Privacy
 
-- With the local LLM the bundle is analysed as is, inside the lab.
-- With `--backend gemini-cli` the prompt (facts, error samples, tool results)
-  goes to Google. For customer bundles run [harvester-bundle-sanitizer](https://github.com/glovecchi0/harvester-bundle-sanitizer) first
-  and give the sanitized folder to `--bundle`.
-- The only external calls are GitHub issue search and official documentation search:
-  queries containing node names, tenant namespaces, VM names, or IPs are refused locally.
-  Pass `--mapping mapping.tsv` from [harvester-bundle-sanitizer](https://github.com/glovecchi0/harvester-bundle-sanitizer)
-  to block every customer value it discovered (domains, hosts, emails, ...).
-  Disable external searches completely with `TRIAGE_UPSTREAM_SEARCH=0`.
-  See [docs/tools-and-sources.md](docs/tools-and-sources.md#6-privacy-external-calls-and-data-flow)
-  for the full data flow and local firewall mechanics.
+- **Native In-Flight Anonymization:** When using `--backend gemini-cli`, all customer identifiers (node names, VM names, VMIs, tenant namespaces, user pods, IP addresses, corporate domains) are automatically masked in memory before leaving the machine. Tool calls are proxied and de-anonymized locally, producing both `report_anonymized.md` (compliance & audit) and `report.md` (restored with real customer names).
+- **Lab Cluster:** With `--backend openai` on the internal GPU cluster, bundles never leave the lab network.
+- **External Searches:** Queries containing customer tokens or IP addresses are refused locally. Disable external searches completely with `TRIAGE_UPSTREAM_SEARCH=0`.
+See [docs/anonymization.md](docs/anonymization.md) and [docs/tools-and-sources.md](docs/tools-and-sources.md#6-privacy-external-calls-and-data-flow).
 
 ## Roadmap
 
@@ -214,8 +206,8 @@ log excerpts: bundle content is untrusted text by nature.
 - [x] Single-prompt analysis with few tool calls, report rendered locally
 - [x] Gemini CLI backend (`gemini login`)
 - [x] Local correlations (upgrade phases, drain blockers, VM restarts and volumes) and report consistency checks
+- [x] In-flight bidirectional anonymization with transparent tool proxy and dual reports
 - [ ] Tune prompts and token usage on 3-5 real cases (evaluation cases in the gitignored `cases/` folder)
-- [ ] Optional anonymisation step with [harvester-bundle-sanitizer](https://github.com/glovecchi0/harvester-bundle-sanitizer) before sending prompts to Gemini
 
 **Phase 2: lab cluster (next step)**
 

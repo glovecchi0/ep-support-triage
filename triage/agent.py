@@ -19,6 +19,7 @@ from typing import Any, Protocol
 from . import evidence
 from . import facts as facts_mod
 from . import timeline as tl
+from .anonymize import Anonymizer, AnonymizedToolBox
 from .config import Config
 from .ingest import Ingested
 from .report import SUBMIT_TOOL, check as check_report
@@ -130,9 +131,12 @@ class TriageAgent:
     """One analysis conversation: rich local context up front, few tool rounds, one structured submit."""
 
     def __init__(self, cfg: Config, chat: ChatClient, ing: Ingested, skills: dict[str, Skill],
-                 workdir: Path, blocked_tokens: set[str] | None = None, log=print):
+                 workdir: Path, blocked_tokens: set[str] | None = None,
+                 anonymizer: Anonymizer | None = None, log=print):
         self.cfg, self.chat, self.ing, self.skills, self.workdir = cfg, chat, ing, skills, workdir
-        self.tools = ToolBox(cfg, ing.bundle, ing.timeline, skills, blocked_tokens or set())
+        raw_tools = ToolBox(cfg, ing.bundle, ing.timeline, skills, blocked_tokens or set())
+        self.anonymizer = anonymizer
+        self.tools: Any = AnonymizedToolBox(raw_tools, anonymizer) if anonymizer else raw_tools
         self.trace = Trace(workdir / "trace.jsonl")
         self.log = log
         self.system = prompt("system")
@@ -171,8 +175,15 @@ class TriageAgent:
 
     def analyze(self, case: Case, chosen: list[tuple[str, str]]) -> dict:
         tools = self.tools.schemas() + [SUBMIT_TOOL]
-        user = self.build_prompt(case, chosen)
-        (self.workdir / "prompt.md").write_text(user)  # exactly what the model sees, for review
+        raw_user = self.build_prompt(case, chosen)
+        if self.anonymizer:
+            user = self.anonymizer.anonymize_text(raw_user)
+            (self.workdir / "prompt_anonymized.md").write_text(user)
+            (self.workdir / "prompt.md").write_text(raw_user)
+            self.anonymizer.save(self.workdir / "mapping.json")
+        else:
+            user = raw_user
+            (self.workdir / "prompt.md").write_text(user)
         msgs: list[dict] = [{"role": "system", "content": self.system}, {"role": "user", "content": user}]
         self.log(f"      prompt: {len(user) // 1000}k chars (~{len(user) // 4000}k tokens)")
         steps, nudges = 0, 0
@@ -220,8 +231,7 @@ class TriageAgent:
         for name, _ in chosen:
             self.tools.loaded_skills.append(name)
         self.log(f"[1/2] analysing (playbooks: {', '.join(n for n, _ in chosen) or 'none'}) ...")
-        result = self.analyze(case, chosen)
-        (self.workdir / "result.json").write_text(json.dumps(result, indent=2, ensure_ascii=False))
+        raw_result = self.analyze(case, chosen)
         self.log("[2/2] rendering the report ...")
         t = self.trace.tokens
         model = self.cfg.model_label + (f" -> {', '.join(sorted(self.trace.models))}" if self.trace.models else "")
@@ -229,6 +239,20 @@ class TriageAgent:
                   f"{round(time.time() - self.trace.started)} s, {t['calls']} LLM calls, "
                   f"tokens in/out {t['prompt']}/{t['completion']}). "
                   f"First-pass analysis: verify before sending anything to the customer._")
+
+        if self.anonymizer:
+            (self.workdir / "result_anonymized.json").write_text(json.dumps(raw_result, indent=2, ensure_ascii=False))
+            anon_facts_str = self.anonymizer.anonymize_text(json.dumps(self.ing.facts))
+            anon_facts = json.loads(anon_facts_str)
+            anon_warnings = check_report(raw_result, anon_facts)
+            anon_title = self.anonymizer.anonymize_text(case.title)
+            (self.workdir / "report_anonymized.md").write_text(
+                render_report(raw_result, anon_title, anon_facts, chosen, footer, anon_warnings))
+            result = self.anonymizer.deanonymize_obj(raw_result)
+        else:
+            result = raw_result
+
+        (self.workdir / "result.json").write_text(json.dumps(result, indent=2, ensure_ascii=False))
         warnings = check_report(result, self.ing.facts)
         for w in warnings:
             self.log(f"      check: {w}")

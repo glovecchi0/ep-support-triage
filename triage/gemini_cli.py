@@ -8,7 +8,7 @@ stateless here: every call sends the whole conversation on stdin.
 The same text protocol works for any model without native tool calling.
 
 Privacy: this backend sends prompts (bundle excerpts included) to Google.
-Use it with lab bundles or with bundles anonymised by harvester-bundle-sanitizer.
+Customer data is protected automatically by native in-flight anonymization.
 """
 
 from __future__ import annotations

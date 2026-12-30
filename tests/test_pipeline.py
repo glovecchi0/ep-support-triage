@@ -374,3 +374,109 @@ def test_search_docs_privacy_and_sources(tmp_path: Path) -> None:
     assert "source" in schemas["search_docs"]["parameters"]["properties"]
 
 
+def test_anonymizer_and_tool_proxy(tmp_path: Path) -> None:
+    from triage.anonymize import AnonymizedToolBox, build_anonymizer
+    b = open_bundle(make_bundle(tmp_path), tmp_path / "work_anon")
+
+    anon = build_anonymizer(b, case_text="Problem on 10.0.0.15 with vm db01 at acme-corp.com")
+    mapping = anon.to_dict()
+
+    assert "custnode2" in mapping
+    assert "db01" in mapping
+    assert "acme" in mapping  # tenant namespace
+    assert "acme-corp.com" in mapping
+    assert "10.0.0.15" in mapping
+
+    text = "Node custnode2 has VM db01 in namespace acme with IP 10.0.0.15 for acme-corp.com"
+    anonymized = anon.anonymize_text(text)
+    assert "custnode2" not in anonymized
+    assert "db01" not in anonymized
+    assert "acme" not in anonymized
+    assert "acme-corp.com" not in anonymized
+    assert "10.0.0.15" not in anonymized
+
+    # Reverse mapping
+    restored = anon.deanonymize_text(anonymized)
+    assert restored == text
+
+    # Tool proxy testing
+    tools = ToolBox(Config(), b, [], {}, blocked_tokens=set())
+    proxy = AnonymizedToolBox(tools, anon)
+    anon_ns = mapping["acme"]
+    res = proxy.call("get_resources", {"resource": "virtualmachines", "namespace": anon_ns})
+    assert "db01" not in res
+    assert mapping["db01"] in res
+
+
+def test_agent_end_to_end_with_dual_reports(tmp_path: Path) -> None:
+    from triage.anonymize import build_anonymizer
+    root = make_bundle(tmp_path)
+    ing = ingest(root, tmp_path / "work_e2e_anon")
+    run = tmp_path / "run_dual"
+    run.mkdir()
+
+    case_text = "Subject: VM db01 down\nOur database VM does not start on custnode2."
+    anon = build_anonymizer(ing.bundle, case_text)
+
+    class AnonChat:
+        def __init__(self):
+            self.calls = []
+
+        def complete(self, messages, tools=None, json_mode=False):
+            self.calls.append({"messages": messages, "tools": tools})
+            anon_node = anon.real_to_anon["custnode2"]
+            anon_vm = anon.real_to_anon["db01"]
+            return {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{
+                    "id": "c1",
+                    "type": "function",
+                    "function": {
+                        "name": "submit_report",
+                        "arguments": json.dumps({
+                            "summary_technical": f"Issue on {anon_node} with {anon_vm}",
+                            "summary_non_technical": f"{anon_vm} stopped",
+                            "case_type": "rca",
+                            "severity": "high",
+                            "confidence": "high",
+                            "components": ["KubeVirt"],
+                            "timeline": [],
+                            "findings": [{"finding": f"VM {anon_vm} failed", "evidence": "log:1"}],
+                            "root_cause": f"Storage crash on {anon_node}",
+                            "ruled_out": [],
+                            "noise": [],
+                            "customer_actions": [f"Restart {anon_vm}"],
+                            "data_to_request": [],
+                            "tldr": [f"Reboot {anon_node}"],
+                            "email_subject": f"RCA: {anon_vm} on {anon_node}",
+                            "email_body": f"Dear customer, {anon_vm} on {anon_node} crashed."
+                        })
+                    }
+                }]
+            }
+
+    agent = TriageAgent(Config(), AnonChat(), ing, {}, run, anonymizer=anon, log=lambda *a: None)
+    report_path = agent.run(Case(case_text))
+
+    assert report_path.name == "report.md"
+    real_report = (run / "report.md").read_text()
+    anon_report = (run / "report_anonymized.md").read_text()
+
+    # Real report contains real customer names
+    assert "custnode2" in real_report
+    assert "db01" in real_report
+
+    # Anonymized report contains only anonymous placeholders
+    assert "custnode2" not in anon_report
+    assert "db01" not in anon_report
+    assert anon.real_to_anon["custnode2"] in anon_report
+    assert anon.real_to_anon["db01"] in anon_report
+
+    # Both prompt, result and mapping files were generated
+    assert (run / "mapping.json").is_file()
+    assert (run / "prompt_anonymized.md").is_file()
+    assert (run / "result_anonymized.json").is_file()
+
+
+
