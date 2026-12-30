@@ -9,7 +9,8 @@ __pycache__/
 out/
 runs/
 bundles/
-*supportbundle*.zip
+*.zip
+*.tar*
 
 # Local configuration that may contain secrets
 .env
@@ -24,5 +25,6 @@ terraform.tfvars
 # Evaluation cases (customer data)
 cases/
 
-# Customer case text
-case*.txt
+# Customer case text and sanitizer mapping: never commit
+*.txt
+*.tsv
