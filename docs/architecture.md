@@ -41,7 +41,7 @@ In contrast, `ep-support-triage` uses Python to do what code does best (sorting,
 ## 2. Pipeline Phases
 
 ### Phase 0: Local Ingest (`ingest.py`)
-No LLM is called during this phase. Execution takes approximately 15–25 seconds:
+No LLM is called during this phase. Execution takes approximately 15-25 seconds:
 
 1. **Bundle Indexing (`bundle.py`):** Unpacks the main zip and any nested `nodes/<node>.zip` archives. Indexes all Kubernetes resource YAMLs (`yamls/cluster/` and `yamls/namespaced/`).
 2. **Deterministic Facts (`facts.py`):** Summarizes node states, versions, unhealthy pods, VM states, Longhorn volume health, and firing Prometheus alerts.

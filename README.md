@@ -22,10 +22,10 @@ customer automatically.
 
 **New here?** Follow [docs/getting-started.md](docs/getting-started.md) for a full walkthrough.  
 **Deep Dives:**
-- [docs/architecture.md](docs/architecture.md) — Hybrid local + LLM architecture, pipeline stages, and design decisions.
-- [docs/log-analysis.md](docs/log-analysis.md) — Error signature engine, year inference, and deterministic node health.
-- [docs/tools-and-sources.md](docs/tools-and-sources.md) — Available tools, Algolia documentation search, and privacy safeguards.
-- [docs/testing.md](docs/testing.md) — Automated offline test suite and synthetic bundle mocks.
+- [docs/architecture.md](docs/architecture.md): Hybrid local + LLM architecture, pipeline stages, and design decisions.
+- [docs/log-analysis.md](docs/log-analysis.md): Error signature engine, year inference, and deterministic node health.
+- [docs/tools-and-sources.md](docs/tools-and-sources.md): Available tools, Algolia documentation search, and privacy safeguards.
+- [docs/testing.md](docs/testing.md): Automated offline test suite and synthetic bundle mocks.
 
 ## How it works
 
