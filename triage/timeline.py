@@ -32,7 +32,7 @@ NODE_LOG_PATTERNS: dict[str, list[tuple[str, str]]] = {
         (r"Node became not ready|NodeNotReady|PLEG is not healthy|eviction manager: (attempting|pods .* evicted)", "warning"),
     ],
     "rke2-server": [
-        (r"etcd.*(leader changed|took too long|apply request took too long)|failed to reach etcd", "warning"),
+        (r"etcd.*(leader changed|took too long|apply request took too long)|failed to reach etcd|mvcc: database space exceeded|certificate has expired|x509: certificate", "error"),
     ],
     "iscsid": [
         (r"Kernel reported iSCSI connection .* error|conn error|session recovery", "warning"),
@@ -47,7 +47,7 @@ NODE_LOG_KEYWORDS: dict[str, list[str]] = {
                "link is down", "link down", "bond", "nvme", "mce:", "machine check", "edac", "linux version",
                "session recovery", "iscsi", "conn error"],
     "kubelet": ["not ready", "notready", "pleg", "eviction manager"],
-    "rke2-server": ["etcd"],
+    "rke2-server": ["etcd", "space exceeded", "certificate", "x509"],
     "iscsid": ["conn", "session recovery"],
 }
 

@@ -98,7 +98,7 @@ class Bundle:
         return items
 
     def node_log_files(self) -> list[Path]:
-        return sorted((self.root / "nodes").glob("*/logs/*"))
+        return sorted(p for p in (self.root / "nodes").glob("*/logs/**/*") if p.is_file())
 
 
 def _index_resources(root: Path) -> list[ResourceFile]:

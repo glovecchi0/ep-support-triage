@@ -20,6 +20,13 @@ with the local **Gemini CLI** as LLM (`gemini login`, nothing else to set up).
 The report is a draft: a human reviews it, nothing is ever sent to the
 customer automatically.
 
+**New here?** Follow [docs/getting-started.md](docs/getting-started.md) for a full walkthrough.  
+**Deep Dives:**
+- [docs/architecture.md](docs/architecture.md) — Hybrid local + LLM architecture, pipeline stages, and design decisions.
+- [docs/log-analysis.md](docs/log-analysis.md) — Error signature engine, year inference, and deterministic node health.
+- [docs/tools-and-sources.md](docs/tools-and-sources.md) — Available tools, Algolia documentation search, and privacy safeguards.
+- [docs/testing.md](docs/testing.md) — Automated offline test suite and synthetic bundle mocks.
+
 ## How it works
 
 Local scripts do the heavy lifting; the model gets condensed facts and spends
@@ -69,9 +76,10 @@ The model can still dig with read-only tools:
 | `get_resources`, `list_resource_types` | Kubernetes objects from `yamls/` (like `kubectl get`), summary table or YAML |
 | `list_dir`, `read_file`, `tail_file`, `grep` | bundle files, confined to the bundle root |
 | `query_timeline` | filter the pre-built timeline by regex, time window, severity |
-| `load_skill` | playbooks from [harvester-support](../harvester-support) (`SKILL.md`), loaded on demand |
+| `load_skill` | troubleshooting playbooks (`SKILL.md`), loaded on demand |
 | `search_harvester_source`, `read_harvester_source` | local Harvester checkout, **at the bundle's version tag** |
 | `search_upstream_issues` | GitHub issues of harvester/harvester; queries with customer identifiers or IPs are refused |
+| `search_docs` | official documentation of Harvester (docs.harvesterhci.io) and Longhorn (longhorn.io/docs) |
 | `kubectl` | optional, read-only, against a support-bundle-kit simulator (`TRIAGE_SIM_KUBECONFIG`) |
 
 Node logs (journald/klog) have no year: it is inferred walking back from the
@@ -80,30 +88,32 @@ bundle date, because node logs in a bundle often span more than a year.
 ## Quick start (laptop)
 
 ```bash
-python3.12 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+# 1. Create and activate the virtual environment
+python3.12 -m venv .venv
+source .venv/bin/activate
+
+# 2. Install the package in editable mode with dev dependencies
+pip install -e '.[dev]'
 ```
 
-Facts and timeline only, no LLM:
+Once activated, the `triage` command is available directly in your shell:
 
 ```bash
-.venv/bin/triage --bundle ~/Downloads/supportbundle_xxx.zip --ingest-only
-```
+# Facts and timeline only, no LLM:
+triage --bundle ~/Downloads/supportbundle_xxx.zip --ingest-only
 
-See exactly what the model would receive, and its size, without calling it:
+# See exactly what the model would receive, and its size, without calling it:
+triage --bundle ~/Downloads/supportbundle_xxx.zip --case case.txt --dry-run
 
-```bash
-.venv/bin/triage --bundle ~/Downloads/supportbundle_xxx.zip --case case.txt --dry-run
+# Full triage with local Gemini CLI:
+triage --backend gemini-cli --bundle ~/Downloads/supportbundle_xxx.zip --case case.txt
+
+# Full triage specifying a custom playbooks directory:
+triage --backend gemini-cli --bundle ~/Downloads/supportbundle_xxx.zip --case case.txt --skills-dir /path/to/my-skills
 ```
 
 `case.txt` is free text: paste what the customer wrote (subject, description,
 later updates). Its first line becomes the report title.
-
-Full triage with the local **Gemini CLI** (already logged in with `gemini login`):
-
-```bash
-.venv/bin/triage --backend gemini-cli --bundle ~/Downloads/supportbundle_xxx.zip \
-  --case case.txt
-```
 
 Gemini CLI runs headless in an empty temporary folder, in read-only `plan` mode;
 tools go through a JSON text protocol (`gemini_cli.py`). Optional:
@@ -122,19 +132,32 @@ set -a; source .env; set +a
 
 Output goes to `runs/<bundle>-<timestamp>/` (git-ignored: it contains customer data).
 
+### CLI Reference
+
+| Option | Description |
+|---|---|
+| `--bundle PATH` | Support bundle `.zip` or extracted directory *(required)* |
+| `--case PATH` | Path to `case.txt` with the customer's problem description |
+| `--case-text TEXT` | Inline case description instead of `--case` |
+| `--skills-dir PATH` / `--skills PATH` | Directory with custom `SKILL.md` playbooks (default `TRIAGE_SKILLS_DIR` or `../harvester-support`) |
+| `--harvester-src PATH` | Path to local Harvester git clone (default `TRIAGE_HARVESTER_SRC` or `../harvester`) |
+| `--backend {gemini-cli,openai}` | LLM backend (default `TRIAGE_BACKEND` or `gemini-cli`) |
+| `--language LANG` | Language of the customer email draft (default `English`) |
+| `--out PATH` | Custom output directory (default `runs/<bundle>-<timestamp>`) |
+| `--dry-run` | Build the analysis prompt (`prompt.md`) and estimate token size without calling LLM |
+| `--ingest-only` | Extract facts, timeline, and error signatures locally without calling LLM |
+| `--mapping PATH` | Sanitizer `mapping.tsv`: its customer values are blocked from external queries |
+
+### Knowledge sources (optional)
+
+The agent can consult external playbooks and source code when available:
+- **Playbooks / Skills:** Pass `--skills-dir <path>` or set `TRIAGE_SKILLS_DIR`. If present, relevant playbooks are automatically matched and injected into the prompt, and the agent can load others on demand via `load_skill`.
+- **Harvester source:** Pass `--harvester-src <path>` or set `TRIAGE_HARVESTER_SRC`. If a local checkout with git tags is present, `search_harvester_source` reads code at the bundle's exact release version.
+
 Tests (synthetic bundle + scripted fake LLM):
 
 ```bash
 .venv/bin/python -m pytest -q
-```
-
-Expected sibling checkouts (override with `TRIAGE_SKILLS_DIR`, `TRIAGE_HARVESTER_SRC`):
-
-```
-suse/
-├── ep-support-triage/
-├── harvester/            # git clone https://github.com/harvester/harvester (with tags)
-└── harvester-support/    # troubleshooting skills
 ```
 
 On macOS, `brew install grep` (GNU `ggrep`) makes the `grep` tool much faster than BSD grep.
@@ -165,15 +188,14 @@ log excerpts: bundle content is untrusted text by nature.
   and give the sanitized folder to `--bundle`.
 - The only external call is the GitHub issue search: queries containing node
   names, tenant namespaces, VM names or IPs are refused. Pass `--mapping
-  mapping.tsv` from [harvester-bundle-sanitizer](../harvester-bundle-sanitizer)
-  to block every customer value it discovered (domains, hosts, emails, ...).
-  Disable the search with `TRIAGE_UPSTREAM_SEARCH=0`.
+  mapping.tsv` from harvester-bundle-sanitizer to block every customer value it discovered
+  (domains, hosts, emails, ...). Disable external search with `TRIAGE_UPSTREAM_SEARCH=0`.
 
 ## Roadmap
 
 **Phase 1: local (now)**
 
-- [x] CLI on the engineer's laptop, sibling checkouts of `harvester` and `harvester-support`
+- [x] CLI on the engineer's laptop, with configurable skills and Harvester source checkouts
 - [x] Local ingest: facts, timeline, error signatures, playbook selection
 - [x] Single-prompt analysis with few tool calls, report rendered locally
 - [x] Gemini CLI backend (`gemini login`)

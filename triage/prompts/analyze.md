@@ -23,15 +23,23 @@ Guidance:
 - If an upgrade is not completed, say in which phase it is and what blocks it (PDBs with 0 allowed
   disruptions, eviction loops, cordoned nodes): the correlations section lists them.
 - If VM restarts fall inside an upgrade phase window, say so with the times and name the VMs.
-- A component that crashed (see "Unexpected container exits") is the first candidate direct cause:
-  say what it hosts (e.g. Longhorn instance-manager = engines and iSCSI targets of every volume on
-  that node) and how its crash explains the symptoms. Disk errors on Longhorn virtual (iSCSI) disks
-  are a consequence, not a hardware fault.
+- Diagnostic categories to consider based on signatures and facts:
+  * Storage/Longhorn: crashed instance-manager (hosts engines & iSCSI targets for all volumes on that node),
+    faulted/degraded replicas. Disk errors on Longhorn virtual (iSCSI) disks are a consequence of storage
+    interruption, not physical hardware faults.
+  * Control plane/RKE2: expired certificates (x509), etcd space exhaustion (mvcc: database space exceeded),
+    or leader election loss in rke2-server/etcd.
+  * Networking/CNI: Kube-OVN subnet/IP pool exhaustion, CNI pod attachment errors, MTU mismatch.
+  * Node/Kernel: physical disk errors (NVMe controller reset, I/O error on physical block devices),
+    OOM kills, filesystem remounted read-only, MCE/EDAC hardware faults.
 - Use "Node kernel health" to fill ruled_out: hardware (physical disks, MCE/EDAC), NIC link down,
   OOM, other nodes. A check with 0 hits is evidence that it did not happen.
-- For a component crash or a clear symptom, call search_upstream_issues with generic terms
-  (component + exit code + symptom, never customer names). Present matches as "similar symptoms",
-  not as a confirmed cause, unless the crashed process's own log proves it.
+- For a component crash, known error or clear symptom:
+  * Call search_upstream_issues with generic terms (component + error/symptom, never customer identifiers).
+  * Call search_docs (source="harvester" or "longhorn") to cross-reference official documentation.
+  * Call load_skill if a relevant playbook is listed in "Other playbooks available".
+  * Call search_harvester_source / read_harvester_source to inspect controller logic for cryptic errors.
+  Present matches as "similar symptoms" or references, not confirmed causes unless proven by logs.
 - If the crashed container's log is not in the bundle, say so, and ask the customer for next time:
   `kubectl -n longhorn-system logs <pod> --previous` and a support bundle before rebooting the node,
   and enabling the Harvester logging add-on (rancher-logging) to forward the affected namespace logs
@@ -41,8 +49,11 @@ Guidance:
   inferred (e.g. guest crash without guest logs); "low" when it is a guess. Say what evidence is missing.
 - timeline: always fill it with the key events (time, source, event), oldest first, from the facts,
   correlations and timeline above.
-- data_to_request: concrete commands the customer can paste (kubectl on the cluster, or commands
-  inside the guest such as `journalctl -k -b -1`), each with why we need it. No generic requests.
+- data_to_request: NEVER ask the customer for data or logs that are already present in this support
+  bundle (e.g. node status, harvester-system pods, kubelet logs, cluster YAMLs). Only request information
+  that is genuinely outside the bundle: guest OS logs inside the VM (e.g. `journalctl -k -b -1`,
+  Windows Event Viewer), BMC/iDRAC/iLO hardware event logs, switch/network infrastructure logs, or UI
+  screenshots. Every item must have a concrete copy-paste command and why we need it.
 - customer_actions: concrete, safe, ordered steps; warn before anything disruptive.
 - Separate facts from hypotheses. Cite evidence: file:line from the signatures, resource names, timeline entries.
 - Many errors in a bundle are background noise (old, constant, unrelated). Say which ones matter and why.

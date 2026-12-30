@@ -295,3 +295,82 @@ def test_node_health_container_crash_and_ruled_out(tmp_path: Path) -> None:
     assert kh["oom_history"]["custnode1"]["total"] == 1
     text = "\n".join(nodehealth.summarize(exits, kh))
     assert "exit 2" in text and "None of:" in text and "NIC link down" in text
+
+
+def test_bundle_wide_log_scanning_and_error_signatures(tmp_path: Path) -> None:
+    from triage import evidence, timeline
+    root = make_bundle(tmp_path)
+    # 1. Non-standard node log (cloud-init.log) and klog cert expiry in rke2-server.log
+    cloud_init = "Jan 10 09:30:00.000001 custnode1 cloud-init: failed to run module cc_set_hostname\n"
+    rke2 = "Jan 10 09:35:00.000001 custnode1 rke2: E0110 09:35:00.123456 1 cert.go:50] x509: certificate has expired or is not yet valid\n"
+    with zipfile.ZipFile(root / "nodes/custnode1.zip", "w") as zf:
+        zf.writestr("custnode1/logs/cloud-init.log", cloud_init)
+        zf.writestr("custnode1/logs/rke2-server.log", rke2)
+
+    # 2. Bundle-level generation error
+    (root / "bundleGenerationError.log").write_text(
+        "2026-01-10T09:40:00Z error: timeout collecting namespace monitoring\n")
+
+    b = open_bundle(root, tmp_path / "work_wide")
+    sigs = evidence.collect(b)
+    scopes = {s.scope for s in sigs}
+
+    assert "node:cloud-init" in scopes
+    assert "node:rke2-server" in scopes
+    assert "bundle:generation" in scopes
+
+    cert_sig = next(s for s in sigs if s.scope == "node:rke2-server")
+    assert "certificate has expired" in cert_sig.sample
+
+    cloud_sig = next(s for s in sigs if s.scope == "node:cloud-init")
+    assert "cc_set_hostname" in cloud_sig.sample
+
+    gen_sig = next(s for s in sigs if s.scope == "bundle:generation")
+    assert "timeout" in gen_sig.sample
+
+    # 3. Check timeline picks up rke2 cert expiry
+    tl = timeline.build_timeline(b)
+    rke2_entries = [e for e in tl if "certificate has expired" in e["message"]]
+    assert len(rke2_entries) == 1 and rke2_entries[0]["severity"] == "error"
+
+
+def test_cli_skills_and_harvester_src_flags(tmp_path: Path) -> None:
+    from triage.cli import main
+    root = make_bundle(tmp_path)
+    custom_skills = tmp_path / "my_skills"
+    custom_skills.mkdir()
+    custom_src = tmp_path / "my_harvester"
+    custom_src.mkdir()
+
+    ret = main([
+        "--bundle", str(root),
+        "--ingest-only",
+        "--skills-dir", str(custom_skills),
+        "--harvester-src", str(custom_src),
+    ])
+    assert ret == 0
+
+
+def test_search_docs_privacy_and_sources(tmp_path: Path) -> None:
+    b = open_bundle(make_bundle(tmp_path), tmp_path / "work_tools")
+    blocked = {"custnode1", "custnode2", "acme"}
+    tools = ToolBox(Config(), b, [], {}, blocked_tokens=blocked)
+
+    # 1. Refusal on customer identifier
+    res = tools.search_docs("error on custnode1", source="harvester")
+    assert "query refused" in res and "custnode1" in res
+
+    # 2. Refusal on IP address
+    res = tools.search_docs("timeout connecting to 192.168.1.50", source="longhorn")
+    assert "query refused" in res and "IP address" in res
+
+    # 3. Refusal on unknown source
+    res = tools.search_docs("upgrade failure", source="invalid_doc")
+    assert "unknown source" in res
+
+    # 4. Registered in schemas
+    schemas = {s["function"]["name"]: s["function"] for s in tools.schemas()}
+    assert "search_docs" in schemas
+    assert "source" in schemas["search_docs"]["parameters"]["properties"]
+
+

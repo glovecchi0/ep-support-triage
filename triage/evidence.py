@@ -21,7 +21,14 @@ from .bundle import Bundle
 from .logparse import iso, iter_lines, parse_k8s_time
 
 # Pre-filter keywords (lowercase, found with str.find), then the precise level check.
-KEYWORDS = ["error", "fatal", "panic", "fail"]
+KEYWORDS = [
+    "error", "fatal", "panic", "fail",
+    "timeout", "timed out", "exceeded",
+    "oom", "out of memory", "killed process",
+    "segfault", "exception", "crash",
+    "refused", "rejected", "denied",
+    "expired", "corrupt", "unreachable", "hung_task",
+]
 # Lines with an explicit level are judged by it; lines without one by error words.
 LEVEL_ERR_RE = re.compile(
     r'level=(?:error|fatal|panic)\b|"level":\s*"(?:error|fatal|panic)"|^[EF]\d{4} |\[\s*(?:error|fatal)\s*\]'
@@ -29,7 +36,12 @@ LEVEL_ERR_RE = re.compile(
 LEVEL_ANY_RE = re.compile(
     r'level=\w+|"level":\s*"\w+"|^[IWEF]\d{4} |\[\s*(?:info|warn|warning|debug|error|fatal)\s*\]'
     r'|\[(?:INFO|WARN|WARNING|DEBUG)\]|\b(?:INFO|WARN|WARNING|DEBUG)\b', re.I)
-ERROR_WORD_RE = re.compile(r"\b(?:error|failed|failure|fatal|panic)\b(?!\s*[=:]\s*(?:false|nil|<nil>|null|0)\b)", re.I)
+ERROR_WORD_RE = re.compile(
+    r"\b(?:error|failed|failure|fatal|panic|exception|crash|crashed|segfault|"
+    r"timeout|timed out|exceeded|out of memory|oom-kill|killed process|"
+    r"connection refused|permission denied|certificate has expired|unreachable|hung_task)\b"
+    r"(?!\s*[=:]\s*(?:false|nil|<nil>|null|0)\b)", re.I)
+KLOG_ERR_LINE_RE = re.compile(r"(?:^|\n)(?:[^\n]{15,50}\s+)?[EF]\d{4}\s")
 
 MSG_RE = re.compile(r'msg="((?:[^"\\]|\\.)*)"')
 KLOG_MSG_RE = re.compile(r"^[IWEF]\d{4} [\d:.]+\s+\d+ [^\]]+\] (.*)$")
@@ -47,7 +59,7 @@ NORMALIZERS = [
 ]
 
 POD_HASH_RE = re.compile(r"-(?:[0-9a-f]{8,10}-)?[a-z0-9]{5}$|-[0-9a-f]{32}$")
-NODE_LOGS = ("kubelet", "rke2-server", "rke2-agent", "containerd", "rancher-system-agent", "rancherd", "iscsid", "wicked")
+SKIP_EXTENSIONS = {".gz", ".zip", ".tar", ".tgz", ".xz", ".zst", ".bin", ".iso", ".yaml", ".yml", ".json"}
 MAX_FILE_BYTES = 300 * 1024 * 1024
 
 
@@ -79,7 +91,7 @@ def component(pod_dir: str) -> str:
 
 
 def _error_lines(text: str) -> list[tuple[int, str]]:
-    """(1-based line number, line) of error lines, found fast with str.find on the lowercased text."""
+    """(1-based line number, line) of error lines, found fast with str.find and klog regex."""
     low = text.lower()
     starts: set[int] = set()
     for k in KEYWORDS:
@@ -87,6 +99,9 @@ def _error_lines(text: str) -> list[tuple[int, str]]:
         while i != -1:
             starts.add(low.rfind("\n", 0, i) + 1)
             i = low.find(k, i + 1)
+    for m in KLOG_ERR_LINE_RE.finditer(text):
+        s = m.start()
+        starts.add(s + 1 if text[s] == "\n" else s)
     if not starts:
         return []
     newlines = [m.start() for m in re.finditer("\n", text)] if len(starts) > 50 else None
@@ -158,15 +173,25 @@ def collect(b: Bundle, workers: int | None = None) -> list[Sig]:
     for path in (b.root / "logs").glob("*/*/*"):
         if not path.is_file() or path.stat().st_size > MAX_FILE_BYTES:
             continue
+        if path.suffix.lower() in SKIP_EXTENSIONS:
+            continue
         ns, pod = path.parts[-3], path.parts[-2]
         container = re.sub(r"\.log(\.\d+)?$", "", path.name)
         scope = f"{ns}/{component(pod)}" + (f"/{container}" if container != component(pod) else "")
         jobs.append(("pod", str(path), b.rel(path), scope, pod))
-    # Node service logs (kernel is covered by the timeline patterns).
+    # Node service and system logs: all logs collected per node (services, kernel, system, cloud-init, etc.)
     for path in b.node_log_files():
+        if not path.is_file() or path.stat().st_size > MAX_FILE_BYTES:
+            continue
+        if path.suffix.lower() in SKIP_EXTENSIONS:
+            continue
+        node = path.parts[path.parts.index("nodes") + 1] if "nodes" in path.parts else path.parts[-3]
         stem = re.sub(r"\.log(\.\d+)?$", "", path.name)
-        if stem in NODE_LOGS and path.stat().st_size <= MAX_FILE_BYTES:
-            jobs.append(("node", str(path), b.rel(path), f"node:{stem}", path.parts[-3]))
+        jobs.append(("node", str(path), b.rel(path), f"node:{stem}", node))
+    # Bundle generation errors (if any were recorded by support-bundle-kit)
+    gen_err = b.root / "bundleGenerationError.log"
+    if gen_err.is_file() and 0 < gen_err.stat().st_size <= MAX_FILE_BYTES:
+        jobs.append(("bundle", str(gen_err), b.rel(gen_err), "bundle:generation", "bundle"))
     jobs.sort(key=lambda j: -Path(j[1]).stat().st_size)  # big files first: better balance
 
     args = [(*j, node_pattern, b.created_at) for j in jobs]

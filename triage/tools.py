@@ -233,6 +233,56 @@ class ToolBox:
             rows.append(f"#{it['number']} [{it['state']}] {it['title']}\n  {it['html_url']}  labels={labels}\n  {body}")
         return self._limit("\n".join(rows) or "no issues found")
 
+    DOC_SOURCES = {
+        "harvester": {
+            "app_id": "U7QCSJFCWR",
+            "api_key": "954c1b1327687e818ef6930a5e8f8770",
+            "index": "harvester",
+            "name": "Harvester Docs (docs.harvesterhci.io)",
+        },
+        "longhorn": {
+            "app_id": "TS07WNTQHJ",
+            "api_key": "9e0cd43a8301a11f0ede922e0cb66625",
+            "index": "longhorn",
+            "name": "Longhorn Docs (longhorn.io/docs)",
+        },
+    }
+
+    def search_docs(self, query: str, source: str = "harvester") -> str:
+        if not self.cfg.allow_upstream_search:
+            return "upstream search disabled"
+        src_key = (source or "harvester").lower().strip()
+        low = query.lower()
+        leaked = sorted(t for t in self.blocked_tokens if t.lower() in low)
+        if leaked or re.search(r"\b\d{1,3}(\.\d{1,3}){3}\b", query):
+            return ("query refused: it contains customer identifiers or IPs "
+                    f"({', '.join(leaked[:5]) or 'IP address'}). Use generic terms: component, error text, version.")
+        cfg = self.DOC_SOURCES.get(src_key)
+        if not cfg:
+            return f"unknown source {source!r}; use one of: {', '.join(self.DOC_SOURCES)}"
+        app_id, index, name = cfg["app_id"], cfg["index"], cfg["name"]
+        url = f"https://{app_id}-dsn.algolia.net/1/indexes/{index}/query"
+        payload = json.dumps({"query": query, "hitsPerPage": 5}).encode("utf-8")
+        req = urllib.request.Request(url, data=payload, headers={
+            "X-Algolia-Application-Id": app_id,
+            "X-Algolia-API-Key": cfg["api_key"],
+            "Content-Type": "application/json",
+            "User-Agent": "ep-support-triage",
+        })
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                data = json.load(r)
+        except Exception as exc:
+            return f"doc search failed: {exc}"
+        rows = []
+        for h in data.get("hits", []):
+            hie = h.get("hierarchy", {})
+            title = " > ".join(filter(None, [hie.get(f"lvl{i}") for i in range(4)]))
+            link = h.get("url", "")
+            snippet = re.sub(r"<[^>]+>", "", h.get("content") or "").strip()[:200]
+            rows.append(f"- {title}\n  {link}\n  {snippet}" if snippet else f"- {title}\n  {link}")
+        return self._limit(f"({name})\n" + ("\n".join(rows) or "no documentation pages found"))
+
     def search_harvester_source(self, pattern: str, path: str = "pkg") -> str:
         src = self.cfg.harvester_src
         if not (src / ".git").exists():
@@ -311,6 +361,11 @@ class ToolBox:
                                "names/IPs are refused. Batch several searches in one turn.",
                 "parameters": S(query=str_("search terms", True), state=str_("all|open|closed"),
                                 repo=str_("harvester|longhorn|kubevirt|rancher|rke2 (default harvester)"))})
+            reg["search_docs"] = (self.search_docs, {
+                "description": "Search official documentation for Harvester (docs.harvesterhci.io) or Longhorn (longhorn.io/docs). "
+                               "Use generic terms only (feature name, error text, configuration key); customer names/IPs are refused.",
+                "parameters": S(query=str_("search terms", True),
+                                source=str_("harvester|longhorn (default harvester)"))})
         if self.cfg.sim_kubeconfig:
             reg["kubectl"] = (self.kubectl, {"description": "Read-only kubectl against the bundle simulator.",
                                              "parameters": S(args=str_("e.g. 'get vmi -A -o wide'", True))})

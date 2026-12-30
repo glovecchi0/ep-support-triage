@@ -29,6 +29,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--mapping", type=Path,
                     help="harvester-bundle-sanitizer mapping.tsv: its customer values are never sent to GitHub")
     ap.add_argument("--backend", choices=["openai", "gemini-cli"], help="LLM backend (default TRIAGE_BACKEND or gemini-cli)")
+    ap.add_argument("--skills-dir", "--skills", type=Path,
+                    help="directory with SKILL.md playbooks (default TRIAGE_SKILLS_DIR or ../harvester-support)")
+    ap.add_argument("--harvester-src", type=Path,
+                    help="path to local harvester git checkout (default TRIAGE_HARVESTER_SRC or ../harvester)")
     ap.add_argument("--dry-run", action="store_true",
                     help="build the analysis prompt (prompt.md) and estimate its size, without calling the LLM")
     ap.add_argument("--ingest-only", action="store_true", help="only build facts and timeline (no LLM)")
@@ -42,6 +46,10 @@ def main(argv: list[str] | None = None) -> int:
     cfg = Config()
     if args.backend:
         cfg.backend = args.backend
+    if args.skills_dir:
+        cfg.skills_dir = args.skills_dir.expanduser()
+    if args.harvester_src:
+        cfg.harvester_src = args.harvester_src.expanduser()
     name = args.bundle.name.removesuffix(".zip")[:60]
     out = args.out or Path("runs") / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
     out.mkdir(parents=True, exist_ok=True)
