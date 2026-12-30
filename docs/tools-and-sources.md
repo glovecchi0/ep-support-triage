@@ -77,11 +77,57 @@ Skills can be configured via `--skills-dir <path>` or `TRIAGE_SKILLS_DIR`.
 
 ---
 
-## 6. Privacy and Data Leak Prevention
+## 6. Privacy, External Calls, and Data Flow
 
-Whenever an external query is made (`search_docs` or `search_upstream_issues`):
+A core design requirement is that **customer data must never leak to external services**.
 
-1. **Blocked Tokens Check:** The query is compared against customer identifiers discovered during bundle indexing (node names, customer VM names, tenant namespaces). If any customer token appears in the query, the tool **refuses the call locally** without making an HTTP request.
-2. **IP Address Protection:** Queries containing IPv4 addresses (`\b\d{1,3}(\.\d{1,3}){3}\b`) are immediately rejected.
-3. **Mapping Sanitization (`--mapping`):** If a `mapping.tsv` file produced by [harvester-bundle-sanitizer](https://github.com/glovecchi0/harvester-bundle-sanitizer) is provided, all customer hostnames, emails, and custom tokens are added to the blocked token list.
-4. **Kill Switch:** External searches can be completely disabled by setting `TRIAGE_UPSTREAM_SEARCH=0`.
+```
+                       [ Your Laptop / Lab ]
+                                │
+   ┌────────────────────────────┼────────────────────────────┐
+   │                            │                            │
+   ▼                            ▼                            ▼
+[ Bundle & mapping.tsv ]   [ Python Local Filter ]     [ Local Playbooks & Code ]
+(stays on local disk)      (evaluates blocked tokens)  (stays on local disk)
+                                │
+                    Is query generic & clean?
+                     ├── YES ──► External Search (GitHub / Algolia)
+                     └── NO  ──► BLOCKED LOCALLY (0 packets sent)
+```
+
+### 1. What goes to the LLM?
+- **With a sanitized bundle (`--bundle sanitized/`):** The prompt sent to Gemini CLI contains only anonymized placeholders (`node-1`, `example.com`, `<pvc>`, `<uuid>`). No real customer names, IPs, domains, or credentials leave the laptop.
+- **With the lab endpoint (`TRIAGE_BACKEND=openai`):** When deployed on the SUSE GPU lab cluster, all traffic stays strictly within the lab network. Bundles and prompts never touch the public internet.
+
+### 2. What external outbound calls can the agent make?
+The agent can **only** make two external outbound API calls during triage:
+1. `search_upstream_issues`: Queries GitHub Issues API (`https://api.github.com/search/issues`) for public bugs in Harvester, Longhorn, KubeVirt, Rancher, and RKE2.
+2. `search_docs`: Queries Algolia DocSearch API for official Harvester (`docs.harvesterhci.io`) and Longhorn (`longhorn.io/docs`) documentation.
+
+No other network requests are ever made by the agent.
+
+### 3. How `mapping.tsv` acts as a local firewall
+The `mapping.tsv` file produced by [harvester-bundle-sanitizer](https://github.com/glovecchi0/harvester-bundle-sanitizer) contains the secret lookup table:
+```text
+original_customer_value <TAB> anonymized_replacement
+```
+
+- **`mapping.tsv` is NEVER sent online.** It stays exclusively on your local disk.
+- At startup, Python reads `mapping.tsv` and loads all original customer values into a memory blocklist (`blocked_tokens`), alongside all node names, tenant namespaces, and VM names auto-discovered in the bundle.
+- **Before any outbound query is sent** to GitHub or Algolia, Python inspects the search text locally:
+  - If the query contains an **IPv4 address**, it is **immediately blocked locally**.
+  - If the query contains any **original customer token** (hostnames, domains, emails, company names), it is **immediately blocked locally**.
+  - No HTTP request is dispatched; the tool returns a local refusal message to the LLM telling it to rephrase using generic technical terms.
+  - Only clean, generic technical queries (e.g. `instance-manager exit status 2` or `volume replica rebuild failed`) are allowed out.
+
+### 4. Total "Radio Silence" Mode (`TRIAGE_UPSTREAM_SEARCH=0`)
+In air-gapped, high-security, or strictly confidential environments where **no outbound HTTP traffic** is permitted:
+
+```bash
+export TRIAGE_UPSTREAM_SEARCH=0
+```
+
+When set to `0`:
+- `search_upstream_issues` and `search_docs` are completely disabled.
+- The agent makes **zero network calls** to GitHub, Algolia, or external documentation.
+- All analysis runs 100% offline using the bundle contents and local playbooks (`--skills-dir`).

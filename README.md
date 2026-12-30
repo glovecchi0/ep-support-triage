@@ -197,10 +197,13 @@ log excerpts: bundle content is untrusted text by nature.
 - With `--backend gemini-cli` the prompt (facts, error samples, tool results)
   goes to Google. For customer bundles run [harvester-bundle-sanitizer](https://github.com/glovecchi0/harvester-bundle-sanitizer) first
   and give the sanitized folder to `--bundle`.
-- The only external call is the GitHub issue search: queries containing node
-  names, tenant namespaces, VM names or IPs are refused. Pass `--mapping
-  mapping.tsv` from [harvester-bundle-sanitizer](https://github.com/glovecchi0/harvester-bundle-sanitizer) to block every customer value it discovered
-  (domains, hosts, emails, ...). Disable external search with `TRIAGE_UPSTREAM_SEARCH=0`.
+- The only external calls are GitHub issue search and official documentation search:
+  queries containing node names, tenant namespaces, VM names, or IPs are refused locally.
+  Pass `--mapping mapping.tsv` from [harvester-bundle-sanitizer](https://github.com/glovecchi0/harvester-bundle-sanitizer)
+  to block every customer value it discovered (domains, hosts, emails, ...).
+  Disable external searches completely with `TRIAGE_UPSTREAM_SEARCH=0`.
+  See [docs/tools-and-sources.md](docs/tools-and-sources.md#6-privacy-external-calls-and-data-flow)
+  for the full data flow and local firewall mechanics.
 
 ## Roadmap
 
